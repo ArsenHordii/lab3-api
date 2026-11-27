@@ -1,0 +1,407 @@
+openapi: 3.0.3
+info:
+  title: Study Tracker API
+  version: 1.0.0
+  description: |
+    REST API трекера навчальних завдань (лабораторна робота №3, дисципліна
+    «Web-базовані інтелектуальні додатки та сервіси»).
+
+    Ресурси: **дисципліни** (`/subjects`) і **завдання** (`/tasks`), повʼязані посиланням `task.subject → subject._id`.
+    Дані зберігаються в MongoDB. Усі помилки повертаються в єдиному форматі `Error`.
+  contact:
+    name: Гордій А. А.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+# Автентифікація зʼявиться в ЛР №4; наразі всі операції відкриті
+security: []
+servers:
+  - url: http://localhost:3003/api
+    description: Локальний сервер розробки
+tags:
+  - name: Service
+    description: Стан сервісу
+  - name: Subjects
+    description: Навчальні дисципліни
+  - name: Tasks
+    description: Навчальні завдання
+  - name: Stats
+    description: Агрегована статистика
+
+paths:
+  /health:
+    get:
+      tags: [Service]
+      summary: Перевірка стану сервісу та підключення до бази
+      operationId: getHealth
+      responses:
+        '200':
+          description: Сервіс працює
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  /subjects:
+    get:
+      tags: [Subjects]
+      summary: Список дисциплін із кількістю завдань
+      operationId: listSubjects
+      responses:
+        '200':
+          description: Масив дисциплін
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SubjectWithCount' }
+    post:
+      tags: [Subjects]
+      summary: Створити дисципліну
+      operationId: createSubject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubjectInput' }
+            example: { name: 'Хмарні технології', teacher: 'Мельник В. Д.', credits: 4, semester: 8 }
+      responses:
+        '201':
+          description: Дисципліну створено
+          headers:
+            Location: { schema: { type: string }, description: URL нового ресурсу }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /subjects/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Subjects]
+      summary: Отримати дисципліну за id
+      operationId: getSubject
+      responses:
+        '200':
+          description: Дисципліна
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Subjects]
+      summary: Частково оновити дисципліну
+      operationId: updateSubject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubjectPatch' }
+            example: { credits: 5 }
+      responses:
+        '200':
+          description: Оновлена дисципліна
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Subjects]
+      summary: Видалити дисципліну
+      description: Якщо дисципліна має завдання, повертається 409. З параметром `force=true` завдання видаляються разом із дисципліною.
+      operationId: deleteSubject
+      parameters:
+        - name: force
+          in: query
+          schema: { type: boolean, default: false }
+          description: Видалити разом із завданнями
+      responses:
+        '204': { description: Дисципліну видалено }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /tasks:
+    get:
+      tags: [Tasks]
+      summary: Список завдань з фільтрацією, сортуванням і пагінацією
+      operationId: listTasks
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/Status' } }
+        - { name: priority, in: query, schema: { $ref: '#/components/schemas/Priority' } }
+        - { name: subject, in: query, schema: { $ref: '#/components/schemas/ObjectId' }, description: id дисципліни }
+        - { name: q, in: query, schema: { type: string }, description: Пошук за назвою (без урахування регістру) }
+        - { name: from, in: query, schema: { type: string, format: date }, description: Дедлайн не раніше }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Дедлайн не пізніше }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [deadline, -deadline, createdAt, -createdAt, title], default: deadline }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 10 } }
+      responses:
+        '200':
+          description: Сторінка списку завдань
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [Tasks]
+      summary: Створити завдання
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskInput' }
+      responses:
+        '201':
+          description: Завдання створено
+          headers:
+            Location: { schema: { type: string }, description: URL нового ресурсу }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Tasks]
+      summary: Отримати завдання за id
+      operationId: getTask
+      responses:
+        '200':
+          description: Завдання з даними дисципліни
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Tasks]
+      summary: Частково оновити завдання
+      operationId: updateTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskPatch' }
+            example: { status: done }
+      responses:
+        '200':
+          description: Оновлене завдання
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Tasks]
+      summary: Видалити завдання
+      operationId: deleteTask
+      responses:
+        '204': { description: Завдання видалено }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /stats:
+    get:
+      tags: [Stats]
+      summary: Статистика завдань
+      operationId: getStats
+      responses:
+        '200':
+          description: Агреговані показники
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stats' }
+
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Ідентифікатор документа MongoDB
+      schema: { $ref: '#/components/schemas/ObjectId' }
+
+  responses:
+    BadRequest:
+      description: Некоректний запит або помилка валідації
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              status: 400
+              message: Помилка валідації даних
+              details: [{ field: title, message: Назва має містити щонайменше 3 символи }]
+    NotFound:
+      description: Ресурс не знайдено
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { status: 404, message: Завдання не знайдено } }
+    Conflict:
+      description: Конфлікт із поточним станом даних
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { status: 409, message: 'Запис із таким значенням вже існує: {"name":"Бази даних"}' } }
+
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[a-f0-9]{24}$'
+      example: 6b0a0d10d2d30ecd2c8f731d
+    Status:
+      type: string
+      enum: [todo, in_progress, done]
+    Priority:
+      type: string
+      enum: [low, medium, high]
+
+    Health:
+      type: object
+      required: [status, uptime, db]
+      properties:
+        status: { type: string, example: ok }
+        uptime: { type: integer, description: 'Час роботи процесу, с' }
+        db:
+          type: object
+          properties:
+            name: { type: string, example: lab3_api }
+            state: { type: integer, description: '1 — підключено', example: 1 }
+
+    SubjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80, example: Бази даних }
+        teacher: { type: string, example: Мельник В. Д. }
+        credits: { type: integer, minimum: 1, maximum: 10, default: 4 }
+        semester: { type: integer, minimum: 1, maximum: 8, default: 1 }
+    SubjectPatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 80 }
+        teacher: { type: string }
+        credits: { type: integer, minimum: 1, maximum: 10 }
+        semester: { type: integer, minimum: 1, maximum: 8 }
+    Subject:
+      allOf:
+        - $ref: '#/components/schemas/SubjectInput'
+        - type: object
+          required: [_id, createdAt, updatedAt]
+          properties:
+            _id: { $ref: '#/components/schemas/ObjectId' }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    SubjectWithCount:
+      allOf:
+        - $ref: '#/components/schemas/Subject'
+        - type: object
+          properties:
+            taskCount: { type: integer, example: 2 }
+    SubjectRef:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        name: { type: string }
+        teacher: { type: string }
+
+    TaskInput:
+      type: object
+      required: [title, subject, deadline]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 120, example: 'Лабораторна №3: REST API' }
+        description: { type: string, maxLength: 1000 }
+        subject: { $ref: '#/components/schemas/ObjectId' }
+        deadline: { type: string, format: date-time, example: '2026-12-10T00:00:00.000Z' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        status: { $ref: '#/components/schemas/Status' }
+    TaskPatch:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 3, maxLength: 120 }
+        description: { type: string, maxLength: 1000 }
+        subject: { $ref: '#/components/schemas/ObjectId' }
+        deadline: { type: string, format: date-time }
+        priority: { $ref: '#/components/schemas/Priority' }
+        status: { $ref: '#/components/schemas/Status' }
+    Task:
+      type: object
+      required: [_id, title, subject, deadline, priority, status, createdAt, updatedAt]
+      properties:
+        _id: { $ref: '#/components/schemas/ObjectId' }
+        title: { type: string }
+        description: { type: string }
+        subject: { $ref: '#/components/schemas/SubjectRef' }
+        deadline: { type: string, format: date-time }
+        priority: { $ref: '#/components/schemas/Priority' }
+        status: { $ref: '#/components/schemas/Status' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TaskPage:
+      type: object
+      required: [data, page, limit, total, pages]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Task' }
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 10 }
+        total: { type: integer, example: 8 }
+        pages: { type: integer, example: 1 }
+
+    Stats:
+      type: object
+      properties:
+        total: { type: integer }
+        byStatus:
+          type: object
+          properties:
+            todo: { type: integer }
+            in_progress: { type: integer }
+            done: { type: integer }
+        byPriority:
+          type: object
+          properties:
+            low: { type: integer }
+            medium: { type: integer }
+            high: { type: integer }
+        bySubject:
+          type: array
+          items:
+            type: object
+            properties:
+              subject: { type: string }
+              count: { type: integer }
+        overdue: { type: integer }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, message]
+          properties:
+            status: { type: integer, example: 404 }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }

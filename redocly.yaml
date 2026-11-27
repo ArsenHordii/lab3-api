@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  # локальний сервер розробки — очікуване значення на цьому етапі (деплой у ЛР №5)
+  no-server-example.com: off
+  # /health, /subjects (GET), /stats не приймають вхідних даних, тому 4XX-відповідей не мають
+  operation-4xx-response: off
